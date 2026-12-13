@@ -56,21 +56,45 @@ def create_output_path(net_name: str) -> tuple[str, str]:
     return out_dir, out_file
 
 
-def check_diffs(indexes: list) -> list:
-    """Check if net is differential pair."""
-    tmp_idx = indexes
-    if len(tmp_idx) < 4:
-        logger.warning(
-            "Differential net slice has too few Simulation Ports. Edit *.kicad_pcb and simulation.json file."
-        )
-        return [0, 0, 0, 0]
-    if len(tmp_idx) > 4:
-        logger.warning(
-            "Differential net slice has too many Simulation Ports. Edit *.kicad_pcb and simulation.json file."
-        )
-        return [0, 0, 0, 0]
+def check_diffs(
+    indexes: list, first_net_ports: list | None = None, second_net_ports: list | None = None
+) -> list:
+    """Return the 4 TUT port indexes [start_p, stop_p, start_n, stop_n] of a diff pair.
 
-    return indexes
+    Exactly 4 ports: returned unchanged. More than 4 ports (e.g. a
+    mid-branch stub pad kept as a probe port, 3 pads per leg): when the
+    per-leg PortPad groups are supplied, select per leg the first
+    (excite) port and the farthest other port from it; the remaining
+    ports stay ordinary non-TUT probes. Farthest is measured on pad
+    positions (Point.distance), not PortPad.distance, which returns
+    inf across layers and would pick the first cross-layer pad instead
+    of the farthest end of the leg. Fewer than 2 ports per leg, or a
+    !=4 call without leg grouping: raise ValueError. Never emit the
+    old [0, 0, 0, 0] sentinel -- downstream readers take it as four
+    copies of port 0 and silently lose the other leg.
+    """
+    if len(indexes) == 4:
+        return indexes
+    if first_net_ports is None or second_net_ports is None or len(first_net_ports) < 2 or len(second_net_ports) < 2:
+        raise ValueError(
+            f"Differential net slice has {len(indexes)} Simulation Ports "
+            f"({len(first_net_ports or [])}+{len(second_net_ports or [])} per leg); "
+            "need >= 2 pads per leg. Edit *.kicad_pcb and simulation.json file."
+        )
+
+    def _select(leg: list) -> list:
+        start = leg[0]  # first portpad per leg carries excite=True (see main)
+        stop = max(leg[1:], key=lambda pp: start.position.distance(pp.position))
+        return [start.idx - 1, stop.idx - 1]
+
+    selected = _select(first_net_ports) + _select(second_net_ports)
+    logger.warning(
+        "Differential net slice has %s Simulation Ports; TUT roles %s, "
+        "remaining ports stay non-TUT probes.",
+        len(indexes),
+        selected,
+    )
+    return selected
 
 
 def get_ports_placement_info(first_net_ports: list, second_net_ports: list, is_diff: bool) -> tuple[str, str]:
@@ -207,7 +231,9 @@ def main(
                 port_index_list.append(pp.idx - 1)
                 excite[1] = False
 
-            port_cfg.add_differential_pair(check_diffs(port_index_list), net_name, diff_impedance, interface_name)
+            port_cfg.add_differential_pair(
+                check_diffs(port_index_list, portpads1, portpads2), net_name, diff_impedance, interface_name
+            )
         else:
             port_cfg.add_se_trace(port_index_list, net_name, interface_name)
 
