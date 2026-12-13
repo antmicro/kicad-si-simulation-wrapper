@@ -314,14 +314,30 @@ class PCBSlice:
                 continue
 
             for polys in (zone.GetFilledPolysList(layer) for layer in zone.GetLayerSet().CuStack()):
+                # Clip every filled outline first, and drop outlines that
+                # collapse to <3 distinct points (wholly outside the slice
+                # bbox, clamped to a point/line) BEFORE any KiCad cleanup.
+                # RemoveNullSegments() can empty such an outline, and
+                # calling it again while the empty outline is still in the
+                # set aborts in KiCad (stl_vector<VECTOR2<int>> assertion).
+                # Run cleanup exactly once, on the surviving outlines only.
                 pidx_to_remove = []
                 for poly_idx in range(polys.OutlineCount()):
+                    clipped = []
                     for corner_idx in range(polys.COutline(poly_idx).PointCount()):
                         clip_point(polys, poly_idx, corner_idx)
-                    polys.RemoveNullSegments()
-                    polys.SimplifyOutlines()
-                    if polys.COutline(poly_idx).PointCount() == 0:
+                        clipped.append(tuple(polys.COutline(poly_idx).GetPoint(corner_idx)))
+                    if len(set(clipped)) < 3:
                         pidx_to_remove.append(poly_idx)
+                for idx in reversed(pidx_to_remove):
+                    polys.RemoveOutline(idx)
+                if polys.OutlineCount() == 0:
+                    continue
+                polys.RemoveNullSegments()
+                polys.SimplifyOutlines()
+                pidx_to_remove = [
+                    idx for idx in range(polys.OutlineCount()) if polys.COutline(idx).PointCount() < 3
+                ]
                 for idx in reversed(pidx_to_remove):
                     polys.RemoveOutline(idx)
 
