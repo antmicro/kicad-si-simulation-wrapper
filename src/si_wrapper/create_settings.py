@@ -111,6 +111,11 @@ def main(
                 if netinfo.GetNetname()[-1] not in ["P", "+"]:
                     nets.append(netinfo.GetNetname())
 
+    netnames_by_name = {
+        netinfo.GetNetname(): netinfo.GetNetClassName()
+        for _, netinfo in board.GetNetsByNetcode().items()
+    }
+    emitted_pairs = set()
     for n in nets:
         for _, netinfo in board.GetNetsByNetcode().items():
             if netinfo.GetNetname() == n:
@@ -128,6 +133,18 @@ def main(
                 settings.new_config([n[0:-1] + "P", n], exp_neighbors)
             elif n[-1] == "-":
                 settings.new_config([n[0:-1] + "+", n], exp_neighbors)
+            else:
+                # Explicitly listed diff legs whose names do not follow
+                # the P/N or +/- suffix convention (e.g. *_UP/*_DN or
+                # *_P/*_M pairs): emit one pair config for the two listed
+                # diff-class nets instead of silently dropping the net.
+                legs = [m for m in nets if m != n and m in netnames_by_name
+                        and "diff" in netnames_by_name[m].lower()]
+                if legs:
+                    pair = tuple(sorted([n, legs[0]]))
+                    if pair not in emitted_pairs:
+                        emitted_pairs.add(pair)
+                        settings.new_config([n, legs[0]], exp_neighbors)
 
 
 if __name__ == "__main__":
