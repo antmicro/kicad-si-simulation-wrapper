@@ -51,7 +51,8 @@ class SettingCreator:
     def new_config(self, nets: list, expn: bool) -> None:
         """Create new configuration file for single net."""
         if expn:
-            board_offset = {"top": 6, "bottom": 6, "left": 6, "right": 6}
+            ext = self.json_file.get("board_offset_expanded_mm", 6)
+            board_offset = {"top": ext, "bottom": ext, "left": ext, "right": ext}
         else:
             board_offset = {"top": 1, "bottom": 1, "left": 1, "right": 1}
 
