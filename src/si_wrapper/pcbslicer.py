@@ -131,7 +131,19 @@ class PCBSlice:
         """Initialize variables."""
         self.board = pcbnew.LoadBoard(board_pth)
         self.netname = netname
-        self.GNDnet = self.board.GetNetsByName().find("GND").value()[1]
+        # NOTE: do not fetch GND via GetNetsByName().find(...).value()[1]:
+        # in the KiCad 10 SWIG bindings that expression points into the
+        # temporary map returned by GetNetsByName(), which is freed with
+        # the temporary, leaving GNDnet a dangling proxy. The first real
+        # dereference (board.Add() in terminate_track) then SIGSEGVs.
+        # GetNetsByNetcode() items are pointers to the board-owned
+        # NETINFO_ITEMs, so the stored pointer stays valid after the
+        # temporary map is gone.
+        self.GNDnet = next(
+            netinfo
+            for _, netinfo in self.board.GetNetsByNetcode().items()
+            if netinfo.GetNetname() == "GND"
+        )
         fp_name = const.FP_NAME
         self.static_sp_index = 1
         self.SimPortFootprint = pcbnew.FootprintLoad(const.FP_LIB_PATH, fp_name)
